@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minecraft BE Json UI 预览器</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#141414;color:#eee;font-family:system-ui,"Microsoft YaHei",sans-serif;overflow:hidden}
+header{height:48px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#1e1e1e;border-bottom:2px solid #000;flex-wrap:nowrap;overflow-x:auto}
+header b{white-space:nowrap}button,select,input[type=text]{background:#3c8527;color:#fff;border:2px solid #000;box-shadow:inset 0 2px #ffffff55,inset 0 -3px #00000055;padding:6px 10px;font-weight:700;cursor:pointer;white-space:nowrap}
+button.gray,select{background:#6f6f6f}button:active{transform:translateY(1px)}
+main{display:flex;height:calc(100% - 48px)}
+#left{width:42%;min-width:280px;display:flex;flex-direction:column;border-right:2px solid #000}
+#tabs{display:flex;gap:4px;padding:6px;background:#222;overflow-x:auto}
+#tabs button{background:#444;font-size:12px;padding:4px 8px}#tabs button.on{background:#3c8527}
+#editor{flex:1;background:#0d1117;color:#d6deeb;border:0;outline:0;padding:10px;font:13px/1.5 Consolas,monospace;resize:none;tab-size:2}
+#err{background:#3a1414;color:#ffb4b4;padding:6px 10px;font:12px monospace;white-space:pre-wrap;max-height:90px;overflow:auto;display:none}
+#right{flex:1;display:flex;flex-direction:column;min-width:0}
+#bar{display:flex;gap:6px;align-items:center;padding:6px;background:#222;flex-wrap:wrap;font-size:13px}
+#bar label{display:flex;gap:4px;align-items:center}
+#stageWrap{flex:1;overflow:auto;display:grid;place-items:center;background:#262626;background-image:repeating-conic-gradient(#2b2b2b 0 25%,#242424 0 50%);background-size:24px 24px;padding:16px}
+#stage{position:relative;flex:none;overflow:hidden;box-shadow:0 0 0 2px #000,0 10px 40px #000a;image-rendering:pixelated}
+#stage:fullscreen{box-shadow:none}
+.bg-panorama{background:linear-gradient(#78a7ff 0 45%,#a8c8ff 45% 55%,#5d9c3a 55% 72%,#7a5230 72%)}
+.bg-dirt{background:repeating-conic-gradient(#79553a 0 25%,#65452e 0 50%);background-size:32px 32px}
+.bg-dark{background:#000}.bg-checker{background:repeating-conic-gradient(#ddd 0 25%,#999 0 50%);background-size:24px 24px}
+.el{position:absolute;overflow:visible}
+.el.clip{overflow:hidden}
+.el.outline{outline:1px dashed #ff0c}
+.el.sel{outline:2px solid #0ff!important;z-index:9999!important}
+.lbl{white-space:pre-wrap;word-break:break-word;line-height:1.15;text-shadow:2px 2px #0009;font-family:"Courier New",monospace;font-weight:700}
+.img{width:100%;height:100%;background-size:100% 100%;image-rendering:pixelated}
+.ph{width:100%;height:100%;display:grid;place-items:center;color:#fff;text-shadow:1px 1px #000;font-size:11px;text-align:center;padding:2px;overflow:hidden}
+.btn{cursor:pointer}
+#bottom{height:170px;display:flex;border-top:2px solid #000;background:#1a1a1a}
+#tree{width:45%;overflow:auto;padding:6px;font:12px monospace}
+#tree div{cursor:pointer;white-space:nowrap;padding:1px 4px}#tree div:hover{background:#333}#tree div.sel{background:#14532d}
+#insp{flex:1;overflow:auto;padding:8px;font:12px monospace;white-space:pre-wrap;border-left:1px solid #333}
+#log{width:28%;overflow:auto;padding:8px;font:12px monospace;border-left:1px solid #333;color:#9f9}
+@media(max-width:800px){#left{width:100%;height:45%}main{flex-direction:column}#right{height:55%}#bottom{display:none}}
+</style></head><body>
+<header><b>⛏️ MC BE Json UI 预览器</b>
+<button id="btnFs">⛶ 全屏预览</button>
+<button class="gray" id="btnHide">只看预览</button>
+<label><button class="gray" id="btnOpen">📂 打开 JSON/材质</button></label>
+<input type="file" id="file" multiple accept=".json,.png,.jpg,.jpeg,.tga" hidden>
+<select id="sample"><option value="">内置示例…</option><option value="start">主菜单</option><option value="hud">HUD</option><option value="chest">箱子界面</option><option value="form">服务器表单</option></select>
+<button class="gray" id="btnDl">⬇ 下载当前 JSON</button>
+<span style="font-size:12px;color:#aaa">拖拽 ui/*.json + textures/*.png 进来 · F 全屏 · Ctrl+S 刷新</span></header>
+<main>
+<section id="left"><div id="tabs"></div><textarea id="editor" spellcheck="false"></textarea><div id="err"></div></section>
+<section id="right">
+<div id="bar">
+<label>分辨率 <select id="res"><option>854x480</option><option selected>1280x720</option><option>1920x1080</option><option>2400x1080</option><option>1080x2400</option><option>640x360</option></select></label>
+<label>缩放 <input type="range" id="zoom" min="30" max="150" value="70"><span id="zoomV">70%</span></label>
+<label>背景 <select id="bg"><option value="panorama">全景</option><option value="dirt">泥土</option><option value="dark">黑</option><option value="checker">棋盘</option></select></label>
+<label><input type="checkbox" id="chkOutline"> 描边</label>
+<label>根控件 <select id="rootSel"></select></label>
+<button class="gray" id="btnRender">▶ 渲染</button>
+</div>
+<div id="stageWrap"><div id="stage" class="bg-panorama"></div></div>
+<div id="bottom"><div id="tree"></div><div id="insp">点预览里的元素或左侧树查看属性</div><div id="log"></div></div>
+</section></main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const SAMPLES={
+start:{ns:"start_screen",json:{
+ namespace:"start_screen",
+ main_panel:{type:"panel",size:["100%","100%"],controls:[
+  {title:{type:"label",text:"§lMINECRAFT",anchor_from:"top_middle",anchor_to:"top_middle",offset:[0,40],font_scale_factor:3,color:[1,1,1]}},
+  {subtitle:{type:"label",text:"§eJson UI 预览器!",anchor_from:"top_middle",anchor_to:"top_middle",offset:[90,78],font_scale_factor:1.2,color:[1,1,0]}},
+  {buttons:{type:"stack_panel",orientation:"vertical",anchor_from:"center",anchor_to:"center",offset:[0,30],size:[220,"default"],controls:[
+    {"play@start_screen.menu_button":{ "$button_text":"开始游戏"}},
+    {"settings@start_screen.menu_button":{ "$button_text":"设置"}},
+    {"quit@start_screen.menu_button":{ "$button_text":"退出"}}
+  ]}},
+  {version:{type:"label",text:"v1.21  PlankHot",anchor_from:"bottom_left",anchor_to:"bottom_left",offset:[6,-6],font_scale_factor:0.8}}
+ ]},
+ menu_button:{type:"button",size:[220,28],offset:[0,4],controls:[
+   {default:{type:"image",texture:"textures/ui/button_borderless_light",size:["100%","100%"]}},
+   {hover:{type:"image",texture:"textures/ui/button_borderless_lighthover",size:["100%","100%"],visible:false}},
+   {label:{type:"label",text:"$button_text",anchor_from:"center",anchor_to:"center",color:[0.2,0.2,0.2],font_scale_factor:1.1}}
+ ]}
+}},
+hud:{ns:"hud_screen",json:{
+ namespace:"hud_screen",
+ main_panel:{type:"panel",size:["100%","100%"],controls:[
+  {crosshair:{type:"label",text:"+",anchor_from:"center",anchor_to:"center",font_scale_factor:2}},
+  {hotbar:{type:"image",texture:"textures/ui/hotbar",anchor_from:"bottom_middle",anchor_to:"bottom_middle",offset:[0,-4],size:[182,22]}},
+  {hearts:{type:"label",text:"§c❤❤❤❤❤❤❤❤❤❤",anchor_from:"bottom_middle",anchor_to:"bottom_middle",offset:[-45,-42]}},
+  {hunger:{type:"label",text:"§6🍗🍗🍗🍗🍗🍗🍗🍗",anchor_from:"bottom_middle",anchor_to:"bottom_middle",offset:[48,-42]}},
+  {coords:{type:"label",text:"位置: 128, 64, -256",anchor_from:"top_left",anchor_to:"top_left",offset:[8,8],font_scale_factor:0.9}}
+ ]}
+}},
+chest:{ns:"chest_screen",json:{
+ namespace:"chest_screen",
+ main_panel:{type:"panel",anchor_from:"center",anchor_to:"center",size:[320,260],controls:[
+  {bg:{type:"image",texture:"textures/ui/dialog_background_opaque",size:["100%","100%"]}},
+  {title:{type:"label",text:"箱子",offset:[12,10],color:[0.25,0.25,0.25],font_scale_factor:1.2}},
+  {grid:{type:"grid",anchor_from:"top_middle",anchor_to:"top_middle",offset:[0,36],size:[288,96],grid_dimensions:[9,3],grid_item_template:"chest_screen.slot"}},
+  {inv_title:{type:"label",text:"物品栏",offset:[12,140],color:[0.25,0.25,0.25]}},
+  {inv:{type:"grid",anchor_from:"top_middle",anchor_to:"top_middle",offset:[0,160],size:[288,96],grid_dimensions:[9,3],grid_item_template:"chest_screen.slot"}}
+ ]},
+ slot:{type:"image",texture:"textures/ui/slot",size:[32,32]}
+}},
+form:{ns:"server_form",json:{
+ namespace:"server_form",
+ main_panel:{type:"panel",anchor_from:"center",anchor_to:"center",size:[380,300],controls:[
+  {bg:{type:"image",texture:"textures/ui/dialog_background_opaque",size:["100%","100%"]}},
+  {title:{type:"label",text:"§l服务器菜单",anchor_from:"top_middle",anchor_to:"top_middle",offset:[0,12],color:[0.2,0.2,0.2],font_scale_factor:1.4}},
+  {body:{type:"label",text:"欢迎来到服务器!\n请选择一个选项:",anchor_from:"top_middle",anchor_to:"top_middle",offset:[0,48],color:[0.3,0.3,0.3],text_alignment:"center"}},
+  {buttons:{type:"stack_panel",orientation:"vertical",anchor_from:"top_middle",anchor_to:"top_middle",offset:[0,95],size:[260,"default"],controls:[
+    {"b1@server_form.btn":{"$button_text":"§a传送到主城"}},
+    {"b2@server_form.btn":{"$button_text":"§b商店"}},
+    {"b3@server_form.btn":{"$button_text":"§c关闭"}}
+  ]}}
+ ]},
+ btn:{type:"button",size:[260,30],offset:[0,5],controls:[
+   {default:{type:"image",texture:"textures/ui/button_borderless_light",size:["100%","100%"]}},
+   {label:{type:"label",text:"$button_text",anchor_from:"center",anchor_to:"center",color:[0.2,0.2,0.2]}}
+ ]}
+}}
+};
+let files={}; // name -> text
+let textures={}; // normalized path -> objectURL
+let curFile="start_screen.json";
+files[curFile]=JSON.stringify(SAMPLES.start.json,null,2);
+try{const saved=localStorage.getItem("mcbe-jsonui");if(saved){files=JSON.parse(saved);curFile=Object.keys(files)[0]}}catch(e){}
+let parsedCache={}, selectedPath=null, elMap={};
+function stripJsonc(s){
+ let out="",i=0,inStr=false,esc=false;
+ while(i<s.length){const c=s[i],n=s[i+1];
+  if(inStr){out+=c;if(esc)esc=false;else if(c==="\\")esc=true;else if(c==='"')inStr=false;i++;continue}
+  if(c==='"'){inStr=true;out+=c;i++;continue}
+  if(c==="/"&&n==="/"){while(i<s.length&&s[i]!=="\n")i++;continue}
+  if(c==="/"&&n==="*"){i+=2;while(i<s.length&&!(s[i]==="*"&&s[i+1]==="/"))i++;i+=2;continue}
+  out+=c;i++}
+ return out.replace(/,\s*([}\]])/g,"$1");
+}
+function parseAll(){
+ parsedCache={};let errs=[];
+ for(const[name,text]of Object.entries(files)){
+  try{const j=JSON.parse(stripJsonc(text));parsedCache[j.namespace||name.replace(/\.json$/,"")]=j}
+  catch(e){errs.push(name+": "+e.message)}
+ }
+ $("#err").style.display=errs.length?"block":"none";$("#err").textContent=errs.join("\n");
+ return errs.length===0;
+}
+function resolveRef(ref,curNs){
+ // "ns.name" or "name"
+ const i=ref.indexOf(".");
+ if(i>0&&parsedCache[ref.slice(0,i)])return{ns:ref.slice(0,i),name:ref.slice(i+1)};
+ return{ns:curNs,name:ref};
+}
+function deepClone(o){return o===undefined?undefined:JSON.parse(JSON.stringify(o))}
+function mergeInto(base,over){
+ for(const[k,v]of Object.entries(over)){
+  if(k==="controls"&&Array.isArray(v)&&Array.isArray(base.controls)){
+   // merge controls by name
+   for(const c of v){const cn=Object.keys(c)[0];const idx=base.controls.findIndex(x=>Object.keys(x)[0].split("@")[0]===cn.split("@")[0]);
+    if(idx>=0)base.controls[idx]=c;else base.controls.push(c)}
+  }else if(v&&typeof v==="object"&&!Array.isArray(v)&&base[k]&&typeof base[k]==="object"&&!Array.isArray(base[k]))mergeInto(base[k],v);
+  else base[k]=deepClone(v);
+ }
+ return base;
+}
+function instantiate(name,def,curNs,vars,depth){
+ // returns resolved control object
+ vars=Object.assign({},vars);
+ let base={};
+ if(name.includes("@")){
+  const[local,ref]=name.split("@");name=local;
+  const{ns:tns,name:tname}=resolveRef(ref,curNs);
+  const tpl=parsedCache[tns]&&parsedCache[tns][tname];
+  if(tpl&&depth<30)base=instantiate(tname,deepClone(tpl),tns,vars,depth+1);
+  else log("找不到模板 "+ref);
+ }
+ const own=deepClone(def||{});
+ for(const k of Object.keys(own))if(k.startsWith("$")){vars[k]=own[k];delete own[k]}
+ mergeInto(base,own);
+ base.__name=name;base.__ns=curNs;base.__vars=vars;
+ return base;
+}
+function subst(v,vars){
+ if(typeof v==="string"){
+  if(vars[v]!==undefined)return vars[v];
+  return v.replace(/\$[A-Za-z0-9_]+/g,m=>vars[m]!==undefined?String(vars[m]):m);
+ }
+ if(Array.isArray(v))return v.map(x=>subst(x,vars));
+ return v;
+}
+function evalSizeExpr(expr,parent,otherAxis,axis){
+ if(typeof expr==="number")return expr;
+ if(expr===undefined||expr==="default")return null;
+ let s=String(expr).trim();
+ // replace percentages: 100%  100%sm 100%x 100%y 100%c
+ s=s.replace(/(-?[\d.]+)%(sm|x|y|c)?/g,(m,num,kind)=>{
+   const base=(kind==="x")?parent.w:(kind==="y")?parent.h:(axis==="w"?parent.w:parent.h);
+   return "("+(parseFloat(num)/100*base)+")";
+ });
+ s=s.replace(/px/g,"");
+ if(!/^[-+*/().\d\s]+$/.test(s))return null;
+ try{const v=Function("return("+s+")")();return isFinite(v)?v:null}catch(e){return null}
+}
+function colorCss(c,alpha){
+ if(!Array.isArray(c))return null;
+ const[r,g,b,a]=c;const al=(a===undefined?1:a)*(alpha===undefined?1:alpha);
+ return `rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${al})`;
+}
+const MC_COLORS={"0":"#000","1":"#00a","2":"#0a0","3":"#0aa","4":"#a00","5":"#a0a","6":"#fa0","7":"#aaa","8":"#555","9":"#55f","a":"#5f5","b":"#5ff","c":"#f55","d":"#f5f","e":"#ff5","f":"#fff"};
+function mcText(t){
+ t=String(t??"");
+ let html="",color=null,bold=false,italic=false;
+ const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+ for(let i=0;i<t.length;i++){
+  if(t[i]==="§"&&i+1<t.length){const code=t[++i].toLowerCase();
+   if(MC_COLORS[code])color=MC_COLORS[code];else if(code==="l")bold=true;else if(code==="o")italic=true;
+   else if(code==="r"){color=null;bold=italic=false}
+   html+=`</span><span style="${color?"color:"+color+";":""}${bold?"font-weight:900;":""}${italic?"font-style:italic;":""}">`;continue}
+  html+=esc(t[i]);
+ }
+ return "<span>"+html+"</span>";
+}
+function textureUrl(tex){
+ if(!tex)return null;
+ let key=String(tex).replace(/^\//,"").replace(/\.(png|jpg|jpeg|tga)$/i,"").toLowerCase();
+ if(textures[key])return textures[key];
+ // try basename
+ for(const k in textures)if(k.endsWith("/"+key.split("/").pop()))return textures[k];
+ return null;
+}
+function placeholderStyle(tex){
+ const t=String(tex||"").toLowerCase();
+ if(t.includes("button")&&t.includes("hover"))return"background:linear-gradient(#7ec850,#3c8527);border:2px solid #000;box-shadow:inset 0 2px #fff8,inset 0 -4px #0006";
+ if(t.includes("button"))return"background:linear-gradient(#d8d8d8,#a8a8a8);border:2px solid #000;box-shadow:inset 0 2px #fff,inset 0 -4px #0005";
+ if(t.includes("dialog")||t.includes("panel")||t.includes("background"))return"background:#c6c6c6;border:2px solid #000;box-shadow:inset 0 2px #fff,inset 0 -3px #555";
+ if(t.includes("slot"))return"background:#8b8b8b;border:2px solid;border-color:#373737 #fff #fff #373737";
+ if(t.includes("hotbar"))return"background:repeating-linear-gradient(90deg,#0006 0 20px,#fff4 20px 22px);border:2px solid #000a";
+ if(t.includes("toggle")||t.includes("checkbox"))return"background:#555;border:2px solid #000";
+ if(t.includes("slider"))return"background:#777;border:2px solid #000";
+ return"background:repeating-conic-gradient(#f0f 0 25%,#000 0 50%);background-size:16px 16px;opacity:.85";
+}
+function log(m){$("#log").innerHTML+=m+"<br>";$("#log").scrollTop=1e9}
+const ANCHORS={top_left:[0,0],top_middle:[.5,0],top_right:[1,0],left_middle:[0,.5],center:[.5,.5],right_middle:[1,.5],bottom_left:[0,1],bottom_middle:[.5,1],bottom_right:[1,1]};
+function layout(ctrl,parent,path,parentEl,treeDepth){
+ const vars=ctrl.__vars||{};
+ const get=k=>subst(ctrl[k],vars);
+ if(get("visible")===false&&ctrl.__name!=="hover")return null;
+ const type=get("type")||"panel";
+ // size
+ let size=get("size")||["default","default"];
+ if(!Array.isArray(size))size=[size,size];
+ let w=evalSizeExpr(size[0],parent,null,"w");
+ let h=evalSizeExpr(size[1],parent,null,"h");
+ const isLabel=type==="label";
+ if(w===null)w=isLabel?Math.min(parent.w,Math.max(40,String(get("text")||"").length*9*(get("font_scale_factor")||1))):parent.w;
+ if(h===null)h=isLabel?18*(get("font_scale_factor")||1):parent.h;
+ const minS=get("min_size"),maxS=get("max_size");
+ if(Array.isArray(minS)){const a=evalSizeExpr(minS[0],parent,null,"w"),b=evalSizeExpr(minS[1],parent,null,"h");if(a)w=Math.max(w,a);if(b)h=Math.max(h,b)}
+ if(Array.isArray(maxS)){const a=evalSizeExpr(maxS[0],parent,null,"w"),b=evalSizeExpr(maxS[1],parent,null,"h");if(a)w=Math.min(w,a);if(b)h=Math.min(h,b)}
+ const af=ANCHORS[get("anchor_from")||"top_left"]||[0,0];
+ const at=ANCHORS[get("anchor_to")||get("anchor_from")||"top_left"]||[0,0];
+ let off=get("offset")||[0,0];if(!Array.isArray(off))off=[0,0];
+ const ox=evalSizeExpr(off[0],parent,null,"w")||0, oy=evalSizeExpr(off[1],parent,null,"h")||0;
+ let x=parent.x+af[0]*parent.w-at[0]*w+ox;
+ let y=parent.y+af[1]*parent.h-at[1]*h+oy;
+ if(ctrl.__stackPos){x=ctrl.__stackPos.x;y=ctrl.__stackPos.y}
+ const el=document.createElement("div");
+ el.className="el"+($("#chkOutline").checked?" outline":"")+(get("clip_children")?" clip":"");
+ el.style.left=x+"px";el.style.top=y+"px";el.style.width=w+"px";el.style.height=h+"px";
+ el.style.zIndex=(get("layer")||0)+treeDepth;
+ if(get("alpha")!==undefined)el.style.opacity=get("alpha");
+ el.dataset.path=path;el.title=path+" ("+type+") "+Math.round(w)+"x"+Math.round(h);
+ elMap[path]={el,ctrl,x,y,w,h};
+ el.addEventListener("click",e=>{e.stopPropagation();select(path)});
+ parentEl.appendChild(el);
+ addTree(path,ctrl,treeDepth);
+ const inner={x:0,y:0,w,h};
+ // content by type
+ if(isLabel){
+  const d=document.createElement("div");d.className="lbl";
+  let text=get("text")||"";
+  if(typeof text==="string"&&text.startsWith("#"))text="["+text+"]";
+  d.innerHTML=mcText(text);
+  d.style.fontSize=(14*(get("font_scale_factor")||1))+"px";
+  d.style.textAlign=get("text_alignment")||"left";
+  const c=colorCss(get("color"));if(c)d.style.color=c;
+  if(get("shadow")===false)d.style.textShadow="none";
+  el.appendChild(d);
+ }else if(type==="image"||type==="custom"){
+  const tex=get("texture");const url=textureUrl(tex);
+  const d=document.createElement("div");d.className="img";
+  if(url){d.style.backgroundImage=`url(${url})`;
+   const ns=get("nineslice_size");
+   if(ns){d.style.borderImage=`url(${url}) ${Array.isArray(ns)?ns.join(" "):ns} fill / ${Array.isArray(ns)?ns.map(v=>v+"px").join(" "):ns+"px"} stretch`;d.style.backgroundImage="none"}
+  }else{d.className="ph";d.style.cssText=placeholderStyle(tex);d.textContent=tex?String(tex).split("/").pop():""}
+  const tint=colorCss(get("color"));if(tint&&url)d.style.filter="none";
+  el.appendChild(d);
+ }else if(type==="edit_box"){
+  const d=document.createElement("div");d.className="ph";d.style.cssText="background:#000;border:2px solid #a0a0a0;color:#fff;justify-items:start;text-align:left";
+  d.textContent=get("place_holder_text")||get("text")||"输入…";el.appendChild(d);
+ }else if(type==="toggle"||type==="slider"||type==="dropdown"){
+  const d=document.createElement("div");d.className="ph";d.style.cssText=placeholderStyle(type);
+  d.textContent=(type==="toggle"?"☑ ":"")+String(get("text")||get("$toggle_text")||type);el.appendChild(d);
+ }
+ // children
+ let childDefs=[];
+ if(Array.isArray(ctrl.controls))childDefs=ctrl.controls;
+ if(type==="grid"&&get("grid_item_template")){
+  const dims=get("grid_dimensions")||[1,1];const tpl=get("grid_item_template");
+  const cw=w/dims[0],ch=h/dims[1];
+  for(let r=0;r<dims[1];r++)for(let c=0;c<dims[0];c++){
+   const item=instantiate("item@"+tpl,{},ctrl.__ns,vars,0);
+   item.__stackPos={x:c*cw,y:r*ch};if(!item.size)item.size=[cw,ch];
+   layout(item,inner,path+"/item_"+r+"_"+c,el,treeDepth+1);
+  }
+  return el;
+ }
+ if(type==="stack_panel"){
+  const horiz=(get("orientation")==="horizontal");
+  let cursor=0;
+  for(const cd of childDefs){
+   const cn=Object.keys(cd)[0];
+   const child=instantiate(cn,cd[cn],ctrl.__ns,vars,0);
+   // measure: layout once offscreen logic - approximate size
+   let cs=subst(child.size,child.__vars)||["default","default"];if(!Array.isArray(cs))cs=[cs,cs];
+   let cw=evalSizeExpr(cs[0],inner,null,"w")??(horiz?100:w);
+   let ch=evalSizeExpr(cs[1],inner,null,"h")??(horiz?h:30);
+   let coff=subst(child.offset,child.__vars)||[0,0];
+   child.__stackPos=horiz?{x:cursor+(coff[0]||0),y:coff[1]||0}:{x:coff[0]||0,y:cursor+(coff[1]||0)};
+   if(cs[0]==="default"&&!horiz)child.size=[w,cs[1]];
+   layout(child,inner,path+"/"+child.__name,el,treeDepth+1);
+   cursor+=(horiz?cw:ch)+((horiz?coff[0]:coff[1])||0);
+  }
+  return el;
+ }
+ for(const cd of childDefs){
+  const cn=Object.keys(cd)[0];
+  const child=instantiate(cn,cd[cn],ctrl.__ns,vars,0);
+  if(type==="button"){
+   if(child.__name==="hover")child.visible=false;
+   layout(child,inner,path+"/"+child.__name,el,treeDepth+1);
+  }else layout(child,inner,path+"/"+child.__name,el,treeDepth+1);
+ }
+ if(type==="button"){
+  el.classList.add("btn");
+  el.addEventListener("mouseenter",()=>{const hv=elMap[path+"/hover"],df=elMap[path+"/default"];if(hv)hv.el.style.display="";if(df&&hv)df.el.style.display="none"});
+  el.addEventListener("mouseleave",()=>{const hv=elMap[path+"/hover"],df=elMap[path+"/default"];if(hv)hv.el.style.display="none";if(df)df.el.style.display=""});
+  el.addEventListener("click",()=>log("点击按钮 "+path));
+ }
+ if(type==="scroll_view"||type==="scrolling_panel")el.style.overflow="auto";
+ return el;
+}
+function addTree(path,ctrl,depth){
+ const d=document.createElement("div");d.textContent="  ".repeat(depth)+ctrl.__name+" <"+(ctrl.type||"panel")+">";
+ d.dataset.path=path;d.onclick=()=>select(path);$("#tree").appendChild(d);
+}
+function select(path){
+ selectedPath=path;
+ document.querySelectorAll(".el.sel").forEach(e=>e.classList.remove("sel"));
+ document.querySelectorAll("#tree div.sel").forEach(e=>e.classList.remove("sel"));
+ const rec=elMap[path];if(!rec)return;
+ rec.el.classList.add("sel");
+ const td=document.querySelector(`#tree div[data-path="${CSS.escape(path)}"]`);if(td){td.classList.add("sel");td.scrollIntoView({block:"nearest"})}
+ const clean=deepClone(rec.ctrl);delete clean.__vars;delete clean.__stackPos;
+ $("#insp").textContent=path+"\n位置 "+Math.round(rec.x)+","+Math.round(rec.y)+" 尺寸 "+Math.round(rec.w)+"x"+Math.round(rec.h)+"\n"+JSON.stringify(clean,null,2);
+}
+function refreshRoots(){
+ const sel=$("#rootSel");const prev=sel.value;sel.innerHTML="";
+ for(const ns in parsedCache)for(const k in parsedCache[ns]){
+  if(k==="namespace"||k.startsWith("$"))continue;
+  const o=document.createElement("option");o.value=ns+"."+k;o.textContent=ns+"."+k;sel.appendChild(o);
+ }
+ // prefer main_panel / *_screen root
+ const opts=[...sel.options].map(o=>o.value);
+ sel.value=opts.includes(prev)?prev:(opts.find(v=>v.endsWith(".main_panel"))||opts[0]||"");
+}
+function render(){
+ files[curFile]=$("#editor").value;
+ try{localStorage.setItem("mcbe-jsonui",JSON.stringify(files))}catch(e){}
+ if(!parseAll())return;
+ refreshRoots();
+ const stage=$("#stage");stage.innerHTML="";$("#tree").innerHTML="";elMap={};
+ const[W,H]=$("#res").value.split("x").map(Number);
+ const zoom=$("#zoom").value/100;$("#zoomV").textContent=$("#zoom").value+"%";
+ stage.style.width=W+"px";stage.style.height=H+"px";
+ stage.style.transform=`scale(${zoom})`;stage.style.transformOrigin="center";
+ stage.className="bg-"+$("#bg").value;
+ const ref=$("#rootSel").value;if(!ref)return;
+ const{ns,name}=resolveRef(ref,"");
+ const def=parsedCache[ns]&&parsedCache[ns][name];if(!def)return;
+ const root=instantiate(name,deepClone(def),ns,{},0);
+ if(!root.size)root.size=["100%","100%"];
+ layout(root,{x:0,y:0,w:W,h:H},name,stage,0);
+ log("渲染 "+ref+" "+W+"x"+H);
+}
+function refreshTabs(){
+ const t=$("#tabs");t.innerHTML="";
+ for(const name in files){const b=document.createElement("button");b.textContent=name;b.className=name===curFile?"on":"";
+  b.onclick=()=>{files[curFile]=$("#editor").value;curFile=name;$("#editor").value=files[name];refreshTabs();render()};t.appendChild(b)}
+ const add=document.createElement("button");add.textContent="+ 新文件";
+ add.onclick=()=>{const n=prompt("文件名","my_screen.json");if(!n)return;files[n]=JSON.stringify({namespace:n.replace(/\.json$/,""),main_panel:{type:"panel",size:["100%","100%"],controls:[{title:{type:"label",text:"Hello",anchor_from:"center",anchor_to:"center",font_scale_factor:2}}]}},null,2);curFile=n;$("#editor").value=files[n];refreshTabs();render()};
+ t.appendChild(add);
+}
+async function handleFiles(list){
+ for(const f of list){
+  if(/\.(png|jpg|jpeg)$/i.test(f.name)){
+   const url=URL.createObjectURL(f);
+   const key=(f.webkitRelativePath||f.name).replace(/\.(png|jpg|jpeg)$/i,"").toLowerCase();
+   textures[key]=url;textures[f.name.replace(/\.(png|jpg|jpeg)$/i,"").toLowerCase()]=url;
+   log("材质 "+key);
+  }else if(/\.json$/i.test(f.name)){
+   files[f.name]=await f.text();curFile=f.name;log("载入 "+f.name);
+  }
+ }
+ $("#editor").value=files[curFile];refreshTabs();render();
+}
+$("#editor").value=files[curFile];refreshTabs();
+let timer;$("#editor").addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(render,400)});
+$("#btnRender").onclick=render;
+$("#res").onchange=render;$("#bg").onchange=render;$("#zoom").oninput=render;$("#chkOutline").onchange=render;$("#rootSel").onchange=render;
+$("#btnOpen").onclick=()=>$("#file").click();
+$("#file").onchange=e=>handleFiles(e.target.files);
+document.addEventListener("dragover",e=>e.preventDefault());
+document.addEventListener("drop",e=>{e.preventDefault();handleFiles(e.dataTransfer.files)});
+$("#sample").onchange=e=>{const s=SAMPLES[e.target.value];if(!s)return;curFile=s.ns+".json";files[curFile]=JSON.stringify(s.json,null,2);$("#editor").value=files[curFile];refreshTabs();render();e.target.value=""};
+$("#btnDl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([$("#editor").value],{type:"application/json"}));a.download=curFile;a.click()};
+function fullscreen(){
+ const stage=$("#stage");
+ if(document.fullscreenElement)document.exitFullscreen();
+ else{stage.requestFullscreen&&stage.requestFullscreen();
+  // fit zoom to screen
+  const[W,H]=$("#res").value.split("x").map(Number);
+  const z=Math.min(screen.width/W,screen.height/H);
+  stage.style.transform=`scale(${z})`;
+ }
+}
+$("#btnFs").onclick=fullscreen;
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)render()});
+$("#btnHide").onclick=()=>{const l=$("#left");l.style.display=l.style.display==="none"?"":"none";render()};
+document.addEventListener("keydown",e=>{
+ if(e.key==="f"||e.key==="F"){if(document.activeElement!==$("#editor"))fullscreen()}
+ if((e.ctrlKey||e.metaKey)&&e.key==="s"){e.preventDefault();render()}
+});
+render();
+</script></body></html>
